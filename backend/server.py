@@ -9,10 +9,11 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
-import bcrypt
+import hashlib
 import jwt
 import uuid
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+import re
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 
@@ -30,19 +31,21 @@ api_router = APIRouter(prefix="/api")
 
 
 # ============ Helpers ============
-def hash_password(password: str) -> str:
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+def mysql_password_hash(password: str) -> str:
+    """MySQL OLD-style PASSWORD() hash: *SHA1(SHA1(password)) uppercase hex."""
+    first = hashlib.sha1(password.encode("utf-8")).digest()
+    second = hashlib.sha1(first).hexdigest().upper()
+    return "*" + second
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    return mysql_password_hash(plain) == hashed
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, login: str) -> str:
     payload = {
         "sub": user_id,
-        "email": email,
+        "login": login,
         "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRY_HOURS),
         "type": "access",
     }
@@ -60,7 +63,7 @@ async def get_current_user(request: Request) -> dict:
         payload = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=[JWT_ALGORITHM])
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Érvénytelen token")
-        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password": 0})
         if not user:
             raise HTTPException(status_code=401, detail="Felhasználó nem található")
         return user
@@ -72,28 +75,62 @@ async def get_current_user(request: Request) -> dict:
 
 # ============ Models ============
 class RegisterIn(BaseModel):
+    login: str = Field(min_length=4, max_length=16)
+    real_name: str = Field(min_length=2, max_length=64)
     email: EmailStr
+    social_id: str = Field(min_length=7, max_length=7)
     password: str = Field(min_length=6, max_length=128)
-    username: str = Field(min_length=3, max_length=24)
+    confirm_password: str = Field(alias="confirmPassword", min_length=6, max_length=128)
+
+    @field_validator("social_id")
+    @classmethod
+    def social_id_digits(cls, v: str) -> str:
+        if not re.fullmatch(r"[0-9]{7}", v):
+            raise ValueError("A személyi szám pontosan 7 számjegyből állhat")
+        return v
+
+    @field_validator("login")
+    @classmethod
+    def login_alnum(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-zA-Z0-9_]+", v):
+            raise ValueError("A login csak betűket, számokat és _ karaktert tartalmazhat")
+        return v
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    login: str
     password: str
 
 
 class UserOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
+    login: str
+    real_name: str
     email: EmailStr
-    username: str
+    social_id: str
+    coins: int = 0
     role: str = "user"
+    status: str = "OK"
     created_at: str
 
 
 class AuthResponse(BaseModel):
     access_token: str
     user: UserOut
+
+
+class ChangePasswordIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class CharacterOut(BaseModel):
+    name: str
+    char_class: str
+    level: int
+    playtime_hours: int
+    last_play: Optional[str] = None
 
 
 class PlayerRanking(BaseModel):
@@ -132,26 +169,41 @@ class ServerStats(BaseModel):
     last_24h: int
 
 
+class SmsPackage(BaseModel):
+    id: str
+    coins: int
+    price_huf: int
+    sms_keyword: str
+    sms_number: str
+    popular: bool = False
+
+
 # ============ Seed data ============
 async def seed_data():
     # Admin user
-    admin_email = os.environ.get("ADMIN_EMAIL", "admin@arkan2.hu")
+    admin_login = "admin"
     admin_password = os.environ.get("ADMIN_PASSWORD", "Admin123!")
-    existing = await db.users.find_one({"email": admin_email})
+    existing = await db.users.find_one({"login": admin_login})
     if existing is None:
         await db.users.insert_one({
             "id": str(uuid.uuid4()),
-            "email": admin_email,
-            "username": "Admin",
-            "password_hash": hash_password(admin_password),
+            "login": admin_login,
+            "real_name": "Adminisztrátor",
+            "email": os.environ.get("ADMIN_EMAIL", "admin@arkan2.hu"),
+            "social_id": "0000000",
+            "password": mysql_password_hash(admin_password),
+            "coins": 999999,
             "role": "admin",
+            "status": "OK",
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-    elif not verify_password(admin_password, existing["password_hash"]):
-        await db.users.update_one(
-            {"email": admin_email},
-            {"$set": {"password_hash": hash_password(admin_password)}},
-        )
+    else:
+        # Refresh hash if env changed
+        if not verify_password(admin_password, existing["password"]):
+            await db.users.update_one(
+                {"login": admin_login},
+                {"$set": {"password": mysql_password_hash(admin_password)}},
+            )
 
     # Rankings (top 5)
     if await db.rankings.count_documents({}) == 0:
@@ -230,9 +282,21 @@ async def seed_data():
         ]
         await db.downloads.insert_many(downloads)
 
+    # SMS packages
+    if await db.sms_packages.count_documents({}) == 0:
+        packages = [
+            {"id": "p1", "coins": 50, "price_huf": 250, "sms_keyword": "ARKAN2 50", "sms_number": "1234", "popular": False},
+            {"id": "p2", "coins": 120, "price_huf": 500, "sms_keyword": "ARKAN2 120", "sms_number": "1234", "popular": False},
+            {"id": "p3", "coins": 280, "price_huf": 1000, "sms_keyword": "ARKAN2 280", "sms_number": "1234", "popular": True},
+            {"id": "p4", "coins": 600, "price_huf": 2000, "sms_keyword": "ARKAN2 600", "sms_number": "1234", "popular": False},
+            {"id": "p5", "coins": 1000, "price_huf": 3000, "sms_keyword": "ARKAN2 1000", "sms_number": "1234", "popular": False},
+        ]
+        await db.sms_packages.insert_many(packages)
+
 
 @app.on_event("startup")
 async def startup():
+    await db.users.create_index("login", unique=True)
     await db.users.create_index("email", unique=True)
     await db.users.create_index("id", unique=True)
     await seed_data()
@@ -246,44 +310,59 @@ async def shutdown():
 # ============ Auth Routes ============
 @api_router.post("/auth/register", response_model=AuthResponse)
 async def register(payload: RegisterIn):
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="A két jelszó nem egyezik")
+
+    login = payload.login.lower()
     email = payload.email.lower()
+
+    if await db.users.find_one({"login": login}):
+        raise HTTPException(status_code=400, detail="Ez a felhasználónév már foglalt")
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Ez az email cím már regisztrálva van")
-    if await db.users.find_one({"username": payload.username}):
-        raise HTTPException(status_code=400, detail="Ez a felhasználónév már foglalt")
 
     user_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
     user_doc = {
         "id": user_id,
+        "login": login,
+        "real_name": payload.real_name.strip(),
         "email": email,
-        "username": payload.username,
-        "password_hash": hash_password(payload.password),
+        "social_id": payload.social_id,
+        "password": mysql_password_hash(payload.password),
+        "coins": 0,
         "role": "user",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "OK",
+        "created_at": now,
     }
     await db.users.insert_one(user_doc)
-    token = create_access_token(user_id, email)
+    token = create_access_token(user_id, login)
     return AuthResponse(
         access_token=token,
         user=UserOut(
-            id=user_id, email=email, username=payload.username,
-            role="user", created_at=user_doc["created_at"],
+            id=user_id, login=login, real_name=user_doc["real_name"], email=email,
+            social_id=payload.social_id, coins=0, role="user", status="OK", created_at=now,
         ),
     )
 
 
 @api_router.post("/auth/login", response_model=AuthResponse)
 async def login(payload: LoginIn):
-    email = payload.email.lower()
-    user = await db.users.find_one({"email": email})
-    if not user or not verify_password(payload.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Hibás email vagy jelszó")
-    token = create_access_token(user["id"], user["email"])
+    ident = payload.login.lower().strip()
+    user = await db.users.find_one({"$or": [{"login": ident}, {"email": ident}]})
+    if not user or not verify_password(payload.password, user["password"]):
+        raise HTTPException(status_code=401, detail="Hibás felhasználónév vagy jelszó")
+    if user.get("status") == "BLOCK":
+        raise HTTPException(status_code=403, detail="A fiók le van tiltva")
+
+    token = create_access_token(user["id"], user["login"])
     return AuthResponse(
         access_token=token,
         user=UserOut(
-            id=user["id"], email=user["email"], username=user["username"],
-            role=user.get("role", "user"), created_at=user["created_at"],
+            id=user["id"], login=user["login"], real_name=user["real_name"],
+            email=user["email"], social_id=user["social_id"], coins=user.get("coins", 0),
+            role=user.get("role", "user"), status=user.get("status", "OK"),
+            created_at=user["created_at"],
         ),
     )
 
@@ -298,14 +377,45 @@ async def logout(current_user: dict = Depends(get_current_user)):
     return {"message": "Sikeres kijelentkezés"}
 
 
+@api_router.post("/auth/change-password")
+async def change_password(payload: ChangePasswordIn, current_user: dict = Depends(get_current_user)):
+    user = await db.users.find_one({"id": current_user["id"]})
+    if not user or not verify_password(payload.old_password, user["password"]):
+        raise HTTPException(status_code=400, detail="A jelenlegi jelszó hibás")
+    await db.users.update_one(
+        {"id": current_user["id"]},
+        {"$set": {"password": mysql_password_hash(payload.new_password)}},
+    )
+    return {"message": "Jelszó sikeresen módosítva"}
+
+
+# ============ User Panel ============
+@api_router.get("/me/characters", response_model=List[CharacterOut])
+async def my_characters(current_user: dict = Depends(get_current_user)):
+    """Demo character list - in production this queries MySQL player.player WHERE account_id."""
+    classes = ["Harcos", "Nindzsa", "Sura", "Sámán"]
+    seed = sum(ord(c) for c in current_user["login"])
+    chars = []
+    count = (seed % 3) + 1
+    for i in range(count):
+        chars.append(CharacterOut(
+            name=f"{current_user['login'].capitalize()}{['', '_2', '_3'][i]}",
+            char_class=classes[(seed + i) % 4],
+            level=30 + ((seed + i * 7) % 75),
+            playtime_hours=(seed + i * 13) % 500,
+            last_play=(datetime.now(timezone.utc) - timedelta(hours=(seed + i) % 72)).isoformat(),
+        ))
+    return chars
+
+
 # ============ Public Data Routes ============
 @api_router.get("/server-stats", response_model=ServerStats)
 async def server_stats():
     registered = await db.users.count_documents({})
-    # Demo: derive characters/online from registered accounts
-    total_chars = max(registered * 2, 1247)
+    total_chars = max(registered * 2, 1547)
+    # Demo realistic numbers (later: live from MySQL: last_play >= NOW() - INTERVAL 10 MINUTE)
     online_now = 87
-    last_24h = 312
+    last_24h = 412
     return ServerStats(
         registered_accounts=max(registered, 1547),
         total_characters=total_chars,
@@ -338,6 +448,12 @@ async def news_detail(news_id: str):
 async def downloads():
     docs = await db.downloads.find({}, {"_id": 0}).to_list(20)
     return [DownloadItem(**d) for d in docs]
+
+
+@api_router.get("/sms-packages", response_model=List[SmsPackage])
+async def sms_packages():
+    docs = await db.sms_packages.find({}, {"_id": 0}).sort("coins", 1).to_list(20)
+    return [SmsPackage(**d) for d in docs]
 
 
 @api_router.get("/")

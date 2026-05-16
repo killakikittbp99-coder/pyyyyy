@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, LogOut, User, Swords } from "lucide-react";
+import { Menu, X, LogOut, User, Swords, MessageSquare } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 const navLinks = [
@@ -8,6 +8,7 @@ const navLinks = [
   { to: "/hirek", label: "Hírek" },
   { to: "/ranglista", label: "Ranglista" },
   { to: "/letoltes", label: "Letöltés" },
+  { to: "/sms", label: "SMS" },
 ];
 
 export default function Navbar() {
@@ -60,10 +61,10 @@ export default function Navbar() {
         <div className="hidden md:flex items-center gap-3">
           {user ? (
             <>
-              <div className="flex items-center gap-2 text-sm text-slate-300" data-testid="user-info">
+              <Link to="/profil" data-testid="profile-link" className="flex items-center gap-2 px-3 py-1.5 text-sm text-slate-300 hover:text-[#00D2FF] transition-colors">
                 <User className="w-4 h-4 text-[#00D2FF]" />
-                <span>{user.username}</span>
-              </div>
+                <span data-testid="user-info">{user.login}</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 data-testid="logout-button"
@@ -124,12 +125,17 @@ export default function Navbar() {
             ))}
             <div className="pt-3 mt-2 border-t border-[#1A2333] flex flex-col gap-2">
               {user ? (
-                <button
-                  onClick={handleLogout}
-                  className="px-4 py-2.5 text-sm uppercase tracking-wider border border-[#1A2333] text-slate-300 flex items-center gap-2 justify-center"
-                >
-                  <LogOut className="w-4 h-4" /> Kilépés ({user.username})
-                </button>
+                <>
+                  <Link to="/profil" onClick={() => setOpen(false)} className="px-4 py-2.5 text-sm uppercase tracking-wider border border-[#00D2FF]/50 text-[#00D2FF] flex items-center gap-2 justify-center">
+                    <User className="w-4 h-4" /> Profil ({user.login})
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="px-4 py-2.5 text-sm uppercase tracking-wider border border-[#1A2333] text-slate-300 flex items-center gap-2 justify-center"
+                  >
+                    <LogOut className="w-4 h-4" /> Kilépés
+                  </button>
+                </>
               ) : (
                 <>
                   <Link to="/belepes" onClick={() => setOpen(false)} className="px-4 py-2.5 text-sm uppercase tracking-wider text-center text-slate-300 border border-[#1A2333]">

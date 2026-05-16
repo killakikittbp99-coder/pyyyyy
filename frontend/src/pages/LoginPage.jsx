@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { LogIn, Mail, Lock } from "lucide-react";
+import { LogIn, User as UserIcon, Lock } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { formatApiError } from "../lib/api";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("");
+  const [loginField, setLoginField] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -18,9 +18,9 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const u = await login(email, password);
-      toast.success(`Üdv újra, ${u.username}!`);
-      navigate("/");
+      const u = await login(loginField, password);
+      toast.success(`Üdv újra, ${u.login}!`);
+      navigate("/profil");
     } catch (err) {
       const msg = formatApiError(err.response?.data?.detail) || "Sikertelen belépés";
       setError(msg);
@@ -46,27 +46,22 @@ export default function LoginPage() {
           <h1 className="font-display text-3xl sm:text-4xl font-black text-white mb-2">
             Üdv újra, <span className="text-[#00D2FF] neon-text">harcos</span>
           </h1>
-          <p className="text-sm text-slate-400">Lépj be fiókodba</p>
+          <p className="text-sm text-slate-400">Lépj be a fiókodba</p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          data-testid="login-form"
-          className="bg-[#0A0D14] border border-[#1A2333] p-8 clip-angular space-y-5"
-        >
+        <form onSubmit={handleSubmit} data-testid="login-form" className="bg-[#0A0D14] border border-[#1A2333] p-8 clip-angular space-y-5">
           <div>
             <label className="text-xs uppercase tracking-[0.2em] text-slate-400 mb-2 block font-mono">
-              Email
+              Login vagy Email
             </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
               <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                data-testid="login-email"
-                placeholder="hos@arkan2.hu"
+                type="text" required value={loginField}
+                onChange={(e) => setLoginField(e.target.value)}
+                data-testid="login-identifier"
+                placeholder="harcos99 vagy hos@arkan2.hu"
+                autoComplete="username"
                 className="w-full pl-10 pr-4 py-3 bg-[#050508] border border-[#1A2333] focus:border-[#00D2FF] focus:ring-1 focus:ring-[#00D2FF] text-white text-sm outline-none transition-all"
               />
             </div>
@@ -79,12 +74,11 @@ export default function LoginPage() {
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
               <input
-                type="password"
-                required
-                value={password}
+                type="password" required value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 data-testid="login-password"
                 placeholder="••••••••"
+                autoComplete="current-password"
                 className="w-full pl-10 pr-4 py-3 bg-[#050508] border border-[#1A2333] focus:border-[#00D2FF] focus:ring-1 focus:ring-[#00D2FF] text-white text-sm outline-none transition-all"
               />
             </div>
@@ -96,12 +90,8 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            data-testid="login-submit"
-            className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#00D2FF] text-[#050508] font-bold uppercase tracking-[0.2em] text-sm hover:bg-[#33DBFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_0_25px_rgba(0,210,255,0.4)] clip-angular-sm"
-          >
+          <button type="submit" disabled={loading} data-testid="login-submit"
+            className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#00D2FF] text-[#050508] font-bold uppercase tracking-[0.2em] text-sm hover:bg-[#33DBFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_0_25px_rgba(0,210,255,0.4)] clip-angular-sm">
             <LogIn className="w-4 h-4" />
             {loading ? "Belépés..." : "Belépés"}
           </button>

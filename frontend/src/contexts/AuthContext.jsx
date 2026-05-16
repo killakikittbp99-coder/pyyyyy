@@ -21,18 +21,24 @@ export const AuthProvider = ({ children }) => {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (email, password) => {
-    const { data } = await api.post("/auth/login", { email, password });
+  const login = async (loginField, password) => {
+    const { data } = await api.post("/auth/login", { login: loginField, password });
     localStorage.setItem("arkan2_token", data.access_token);
     setUser(data.user);
     return data.user;
   };
 
-  const register = async (email, username, password) => {
-    const { data } = await api.post("/auth/register", { email, username, password });
+  const register = async (payload) => {
+    const { data } = await api.post("/auth/register", payload);
     localStorage.setItem("arkan2_token", data.access_token);
     setUser(data.user);
     return data.user;
+  };
+
+  const refreshUser = async () => {
+    const { data } = await api.get("/auth/me");
+    setUser(data);
+    return data;
   };
 
   const logout = () => {
@@ -41,7 +47,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 2 end-to-end testing PASSED. 17/17 pytest cases green (public routes incl. /api/sms-packages; auth register/login/me/change-password with new login+real_name+email+social_id schema; admin login by both 'admin' and 'admin@arkan2.hu'; MySQL OLD-style *SHA1(SHA1(pwd)) uppercase hash format verified). Frontend: 6-field registration redirects home with user.login in navbar; /profil shows account info, coins card, characters (1-3 deterministic), change-password form; /profil redirects to /belepes when logged out; /sms shows 5 packages sorted by coins with Népszerű badge on p3 (280), SMS text personalized with user.login when logged in, login-notice when not; navbar SMS link visible to all, profile-link + logout button when logged in; admin login by 'admin' works and shows Adminisztrátor role; wrong password shows 'Hibás felhasználónév vagy jelszó'.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py uses deprecated @app.on_event('startup'/'shutdown'); migrate to FastAPI lifespan context manager.",
+    "server.py: CORS allow_credentials=True with origins '*' default - browsers reject credentialed wildcard. Currently OK (frontend uses Bearer tokens, no cookies) but tighten in production.",
+    "server.py: online_now (87) and last_24h (412) hardcoded - acknowledged as mocked; replace with MySQL session query in prod.",
+    "server.py: no rate-limiting / brute-force lockout on /api/auth/login (playbook recommends 5-attempt lockout).",
+    "server.py: /api/auth/logout is a no-op (stateless JWT); tokens remain valid until 24h expiry — consider revocation list or shorter expiry + refresh.",
+    "server.py: /api/me/characters is a deterministic mock (sum(ord) seed) — clearly mocked per spec; replace when MySQL player.player table is wired.",
+    "Auth: JWT stored in localStorage (XSS-exposed) — acceptable per spec but document trade-off; httpOnly cookies preferred for production.",
+    "server.py: MySQL OLD PASSWORD hash (SHA1·SHA1) is intentionally weak for Metin2 compatibility — flag clearly in docs and keep a migration path to bcrypt for the website-only layer if MySQL link is dropped.",
+    "RegisterIn.login is lowercased server-side but the unique index on 'login' is case-sensitive — fine because both register/login lowercase identifier, but document the invariant.",
+    "Pydantic 422 errors for short/non-numeric social_id are not localized to Hungarian (FastAPI default validation responses)."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100%"},
+  "test_credentials": "admin / Admin123! (or admin@arkan2.hu). /app/memory/test_credentials.md present and accurate.",
+  "seed_data_creation": "Backend auto-seeds: admin user, 5 rankings, 3 news, 3 downloads, 5 SMS packages. Tests register ephemeral TEST_*/tjanos* users (not cleaned up; low volume).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 2 schema: register body uses {login, real_name, email, social_id, password, confirmPassword}; login body uses {login, password} where login can be username or email. Passwords stored MySQL-style *SHA1(SHA1(pwd)) uppercase hex. Frontend testids: register-login, register-real-name, register-email, register-social-id, register-password, register-confirm-password, register-submit, login-identifier, login-password, login-submit, profile-page, profile-link, profile-greeting, account-info, info-{login,real-name,email,social-id,role,created}, coins-card, coins-balance, topup-link, characters-card, characters-list, character-{i}, change-password-form, old-password, new-password, confirm-new-password, change-password-submit, sms-page, packages-grid, sms-package-{p1..p5}, copy-sms-{p1..p5}, login-notice, user-info, logout-button, nav-sms. Admin login is 'admin' (not email). Token localStorage key: arkan2_token.",
+  "rca of the issue": "N/A — all requested features verified working end-to-end."
+}
