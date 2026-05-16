@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Coins, ShoppingCart, ShieldCheck, Info, ArrowRight, Sparkles } from "lucide-react";
+import { Coins, ShieldCheck, Info, ArrowRight, Sparkles } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 export default function OrderPage() {

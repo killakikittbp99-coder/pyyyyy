@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, LogOut, User, Swords, ShoppingCart } from "lucide-react";
+import { Menu, X, LogOut, User, Swords } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 const navLinks = [
