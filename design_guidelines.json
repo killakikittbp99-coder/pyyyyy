@@ -1,0 +1,133 @@
+{
+  "project_name": "Akran2 PvP",
+  "domain": "Gaming MMORPG",
+  "theme": "dark",
+  "archetype": "Electric & Neon (Dark Fantasy Variant)",
+  "design_philosophy": "Blade runner meets eastern fantasy. Aggressive, mystical, elite, high-energy PvP focused. Sharp angular UI elements, glowing neon edges, subtle grain/noise texture, cinematic lighting.",
+  "colors": {
+    "background": "#050508",
+    "surface": "#0A0D14",
+    "surface_glass": "rgba(10, 13, 20, 0.7)",
+    "primary": "#00D2FF",
+    "primary_glow": "rgba(0, 210, 255, 0.5)",
+    "primary_hover": "#33DBFF",
+    "secondary": "#0088CC",
+    "border": "#1A2333",
+    "border_glow": "rgba(0, 210, 255, 0.2)",
+    "text_primary": "#F8FAFC",
+    "text_secondary": "#94A3B8",
+    "success": "#10B981",
+    "danger": "#EF4444"
+  },
+  "typography": {
+    "heading_font": "Cinzel Decorative",
+    "body_font": "Outfit",
+    "mono_font": "JetBrains Mono",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none text-white",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight text-white",
+      "h3": "text-xl sm:text-2xl tracking-tight text-white",
+      "body": "text-base text-slate-400 leading-relaxed",
+      "mono_stats": "font-mono text-sm tracking-wider text-[#00D2FF]"
+    }
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "p-1, p-2, p-4, p-6, p-8, p-12, p-16, p-24, p-32",
+    "container_padding": "px-4 sm:px-6 lg:px-8",
+    "section_gap": "gap-24 md:gap-32",
+    "hero_overlay": "bg-gradient-to-b from-black/40 via-black/60 to-[#050508]"
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-transparent border border-[#00D2FF] text-[#00D2FF] hover:bg-[#00D2FF] hover:text-[#050508] transition-all duration-300 shadow-[0_0_15px_rgba(0,210,255,0.4)] hover:shadow-[0_0_25px_rgba(0,210,255,0.6)] uppercase tracking-widest font-bold",
+      "secondary": "bg-[#0A0D14] border border-[#1A2333] text-white hover:border-[#00D2FF]/50 transition-all duration-300"
+    },
+    "cards": {
+      "base": "bg-[#0A0D14] border border-[#1A2333] relative overflow-hidden group",
+      "glass": "backdrop-blur-xl bg-[#0A0D14]/70 border border-white/5",
+      "hover_effect": "hover:border-[#00D2FF]/40 transition-colors duration-500",
+      "decorative_edge": "before:absolute before:top-0 before:left-0 before:w-1 before:h-full before:bg-[#00D2FF] before:opacity-0 group-hover:before:opacity-100 before:transition-opacity"
+    },
+    "forms": {
+      "input": "bg-[#050508] border border-[#1A2333] text-white focus:border-[#00D2FF] focus:ring-1 focus:ring-[#00D2FF] transition-all",
+      "label": "text-sm text-slate-400 mb-2 block font-medium"
+    },
+    "table": {
+      "container": "w-full text-left border-collapse",
+      "header": "text-xs uppercase tracking-wider text-slate-500 border-b border-[#1A2333] pb-4",
+      "row": "border-b border-[#1A2333]/50 hover:bg-white/[0.02] transition-colors",
+      "cell": "py-4"
+    }
+  },
+  "sections_guidelines": {
+    "hero": {
+      "description": "Full screen cinematic hero with neon overlay.",
+      "layout": "Grid with centered text or left-aligned depending on background focal point. Use minimum 80vh height.",
+      "elements": "Epic title 'Akran2 PvP', subtitle, Download & Register CTAs. Floating stats bar at bottom."
+    },
+    "server_features": {
+      "description": "Bento grid or 4-column grid for server features.",
+      "layout": "grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6",
+      "cards": [
+        "Max szint: 105",
+        "100% PvP",
+        "Egyedi Kosztümök",
+        "Aktív Rendezvények"
+      ]
+    },
+    "ranking": {
+      "description": "Top 5 player leaderboard.",
+      "layout": "Dark glassmorphic card enclosing a clean data table.",
+      "columns": ["Rank", "Name", "Class", "Level", "Kills/PK"]
+    },
+    "news_events": {
+      "description": "Latest updates and events grid.",
+      "layout": "grid-cols-1 md:grid-cols-3 gap-8",
+      "card_style": "Image top, content bottom. Date overline in mono font."
+    },
+    "download_page": {
+      "description": "3 prominent cards for download links.",
+      "layout": "grid-cols-1 md:grid-cols-3 gap-6",
+      "links": ["Mega (2.65GB)", "Google Drive (2.65GB)", "Patcher"]
+    }
+  },
+  "media": {
+    "images": [
+      {
+        "category": "hero_bg",
+        "url": "https://static.prod-images.emergentagent.com/jobs/8da81b08-1dd3-48dc-bcf3-36088d367032/images/ecb6b548eba9f88687b3c8db5ca2389175c9a1e3e89f6216d59fbe3c75030572.png",
+        "description": "Cinematic dark oriental fantasy warrior facing a massive glowing blue dragon"
+      },
+      {
+        "category": "pvp_feature",
+        "url": "https://static.prod-images.emergentagent.com/jobs/8da81b08-1dd3-48dc-bcf3-36088d367032/images/4d4b939373918dd84549157a39c1908e293d9aac358f121b23b4f3166dca22ec.png",
+        "description": "Two mystical warriors clashing swords in a dark arena, neon blue sparks"
+      },
+      {
+        "category": "costume_feature",
+        "url": "https://static.prod-images.emergentagent.com/jobs/8da81b08-1dd3-48dc-bcf3-36088d367032/images/d1317d2a0a406597a2de7dd7fda441eed86259960ff25de877174c04399a3269.png",
+        "description": "Mystical dark fantasy armor glowing with neon blue runes"
+      },
+      {
+        "category": "news_thumb",
+        "url": "https://static.prod-images.emergentagent.com/jobs/8da81b08-1dd3-48dc-bcf3-36088d367032/images/8b2ac2b8d0ea7f93ef9776772aea1438d0bde9b7b238502076d5d82759422d65.png",
+        "description": "Glowing mystical oriental fantasy temple at night"
+      }
+    ],
+    "icons": {
+      "library": "lucide-react",
+      "suggestions": [
+        "Swords (PvP)",
+        "Shield (Defense/Armor)",
+        "Sparkles (Costumes)",
+        "CalendarDays (Events)",
+        "Download (Letöltés)",
+        "UserPlus (Regisztráció)",
+        "Trophy (Ranking)"
+      ]
+    }
+  },
+  "testing": {
+    "rules": "All interactive elements and key information must have data-testid attributes."
+  }
+}
