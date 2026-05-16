@@ -1,0 +1,31 @@
+{
+  "summary": "Iteration 4 (PayPal /rendeles page replacing /sms) frontend e2e testing PASSED. 35 assertions verified: /rendeles renders with h1 'Tölts fel MD/JD egyenleget', RENDELÉS / PAYPAL eyebrow tagline, two product cards (order-card-md, order-card-jd) each with their icon, title, color label, status badge, description, iframe widget, and PayPal/vps4you.hu trust line. MD card displays 'DRAGON COIN' label + 'MD DUPLÁZÁS INAKTÍV!' status badge; JD card displays 'JADE COIN' label + 'JD DUPLÁZÁS INAKTÍV!' status badge (case-uppercase via CSS). Iframes correctly point to /vps4you-md.html and /vps4you-jd.html; both static files return 200 and contain the correct vps4you.hu script URLs with service=224429 (MD) and service=224413 (JD). The vps4you.hu widget actually renders inside the iframe (red 'Pay by MOBILE' button visible in screenshots for both MD and JD). Logged-out state shows login-notice with link to /belepes and hides account-banner. Logged-in state (verified by registering fresh e2e account via API + setting JWT in localStorage) shows account-banner with user.login='e2eiter40c316c', md-balance=0, jd-balance=0; login-notice hidden. Navbar 'RENDELÉS' link present (data-testid=nav-rendelés, href=/rendeles) replacing the previous SMS link (no nav-sms element). Mobile hamburger menu opens and includes 'RENDELÉS'. /sms legacy route still renders the same OrderPage component (alias works). 'Hogyan működik?' section shows exactly 4 numbered steps (01–04). back-to-profile link href=/profil. Profile coins-card now shows TWO balances side by side: coins-balance (MD/Dragon Coin) and jcoins-balance (JD/Jade Coin) with topup-link button labelled 'COIN FELTÖLTÉS (PAYPAL)' linking to /rendeles; clicking it navigates successfully. /profil correctly redirects to /belepes when not logged in.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_4.json"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "OrderPage.jsx iframe uses sandbox='allow-scripts allow-forms allow-popups allow-same-origin allow-top-navigation' — combining allow-scripts + allow-same-origin lets the framed page bypass sandboxing (browser console warns about this). Since the iframe content is a same-origin static HTML that itself loads a third-party script from vps4you.hu, consider dropping allow-same-origin OR removing the sandbox attribute entirely and relying on the same-origin static HTML wrapper. Functionally fine today but worth tightening.",
+    "OrderPage.jsx: the MD/JD product list is defined inline inside the component on every render. Minor perf nit — move to a module-level const.",
+    "vps4you-md.html / vps4you-jd.html: third-party script src is protocol-relative (//vps4you.hu/sms.php?...) which works but explicit https:// is safer if the parent ever switches to http or strict CSP.",
+    "ProfilePage.jsx imports unused 'ShoppingCart' icon? Actually it IS used by topup-link. False alarm — fine.",
+    "OrderPage.jsx imports unused 'ShoppingCart' (not rendered anywhere in the JSX).",
+    "Navbar imports unused 'ShoppingCart' icon (not rendered).",
+    "App.js: /sms aliasing to OrderPage works, but a real 301 redirect (or <Navigate>) to /rendeles would be cleaner for SEO and link sharing — current approach keeps two URLs serving identical content which can split analytics/search indexing.",
+    "ProfilePage coins-card grid is grid-cols-2 — on very narrow widths (<320px) the two numeric balances may visually crowd. Acceptable but consider stacking on mobile.",
+    "OrderPage status badges ('MD/JD Duplázás Inaktív!') are hardcoded — if doubling promo flag becomes dynamic, source from backend config endpoint.",
+    "Iteration 3 review comments still apply (deprecated FastAPI on_event hooks, CORS wildcard + credentials, RECAPTCHA_BYPASS_TOKEN present in prod .env, no login brute-force lockout, weak Metin2 *SHA1(SHA1()) hash, English Pydantic 422 messages, stateless logout)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not retested (unchanged from iter 3 — 100%)", "frontend": "100% (16/16 iter-4 specific + 19 logged-out checks)"},
+  "test_credentials": "Created fresh account via API: login='e2eiter40c316c' password='TestPass123!' using RECAPTCHA_BYPASS_TOKEN. Existing iter-3 accounts also still valid.",
+  "seed_data_creation": "One new account.account row inserted into live MySQL (95.138.193.138) during the logged-in flow test. Volume kept minimal.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 4 only added /rendeles UI page + /vps4you-{md,jd}.html static files + dual-coin profile card. No backend changes. data-testids: order-page, order-products, order-card-md, order-card-jd, widget-md, widget-jd, account-banner, login-notice, md-balance, jd-balance, back-to-profile, coins-balance (MD on profile), jcoins-balance (JD on profile), topup-link (profile → /rendeles), nav-rendelés (navbar link). CSS text-transform:uppercase is applied to card titles, badges, nav links and 'Coin Feltöltés' button — when asserting visible text use uppercase variants (e.g. 'DRAGON COIN', 'RENDELÉS') OR compare case-insensitively. /sms is a legacy alias for /rendeles via React Router (same component, no redirect). vps4you.hu widget loads via <script src='//vps4you.hu/sms.php?service=224429|224413'> inside same-origin static HTML wrapper; iframe is sandboxed with allow-scripts allow-forms allow-popups allow-same-origin allow-top-navigation (browser warns but functional).",
+  "rca of the issue": "N/A — no bugs found. The 5 'failures' in the first headless run were test-script case-sensitivity issues (CSS text-transform:uppercase converts 'Dragon Coin' → 'DRAGON COIN' in inner_text), NOT app defects; confirmed by screenshot inspection and re-tested with case-insensitive matchers in the logged-in pass (16/16)."
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { toast } from "sonner";
-import { User, Mail, IdCard, Coins, Shield, Lock, Save, Sword, MessageSquare } from "lucide-react";
+import { User, Mail, IdCard, Coins, Shield, Lock, Save, Sword, ShoppingCart } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import api, { formatApiError } from "../lib/api";
 
@@ -98,20 +98,32 @@ export default function ProfilePage() {
           <div className="bg-gradient-to-br from-[#0A0D14] to-[#0F1320] border border-[#00D2FF]/30 p-8 clip-angular relative overflow-hidden" data-testid="coins-card">
             <div className="absolute -top-12 -right-12 w-40 h-40 bg-[#00D2FF]/10 rounded-full blur-3xl" />
             <div className="relative">
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-2 mb-4">
                 <Coins className="w-5 h-5 text-[#00D2FF]" />
                 <span className="text-xs uppercase tracking-[0.3em] text-[#00D2FF] font-mono">Egyenleg</span>
               </div>
-              <div className="font-display text-5xl font-black text-white neon-text mb-2" data-testid="coins-balance">
-                {user.coins.toLocaleString()}
+              <div className="grid grid-cols-2 gap-3 mb-6">
+                <div className="p-3 border border-[#1A2333] bg-[#050508]/50">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500 font-mono mb-1">MD</div>
+                  <div className="font-display text-2xl font-black text-white neon-text" data-testid="coins-balance">
+                    {user.coins.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Dragon Coin</div>
+                </div>
+                <div className="p-3 border border-purple-500/30 bg-[#050508]/50">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-purple-400 font-mono mb-1">JD</div>
+                  <div className="font-display text-2xl font-black text-white" style={{ textShadow: "0 0 12px rgba(168, 85, 247, 0.7)" }} data-testid="jcoins-balance">
+                    {user.jcoins.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Jade Coin</div>
+                </div>
               </div>
-              <div className="text-sm text-slate-400 mb-6">Dragon Coins</div>
               <Link
-                to="/sms"
+                to="/rendeles"
                 data-testid="topup-link"
                 className="inline-flex items-center justify-center gap-2 w-full px-4 py-3 bg-[#00D2FF]/10 border border-[#00D2FF]/50 text-[#00D2FF] hover:bg-[#00D2FF] hover:text-[#050508] transition-all uppercase tracking-widest text-xs font-bold clip-angular-sm"
               >
-                <MessageSquare className="w-4 h-4" /> Coin Feltöltés
+                <ShoppingCart className="w-4 h-4" /> Coin Feltöltés (PayPal)
               </Link>
             </div>
           </div>

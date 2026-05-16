@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, LogOut, User, Swords, MessageSquare } from "lucide-react";
+import { Menu, X, LogOut, User, Swords, ShoppingCart } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 const navLinks = [
@@ -8,7 +8,7 @@ const navLinks = [
   { to: "/hirek", label: "Hírek" },
   { to: "/ranglista", label: "Ranglista" },
   { to: "/letoltes", label: "Letöltés" },
-  { to: "/sms", label: "SMS" },
+  { to: "/rendeles", label: "Rendelés" },
 ];
 
 export default function Navbar() {

@@ -11,7 +11,7 @@ import LoginPage from "./pages/LoginPage";
 import NewsPage from "./pages/NewsPage";
 import RankingPage from "./pages/RankingPage";
 import ProfilePage from "./pages/ProfilePage";
-import SmsPackagesPage from "./pages/SmsPackagesPage";
+import OrderPage from "./pages/OrderPage";
 
 function App() {
   return (
@@ -28,7 +28,8 @@ function App() {
               <Route path="/hirek" element={<NewsPage />} />
               <Route path="/ranglista" element={<RankingPage />} />
               <Route path="/profil" element={<ProfilePage />} />
-              <Route path="/sms" element={<SmsPackagesPage />} />
+              <Route path="/rendeles" element={<OrderPage />} />
+              <Route path="/sms" element={<OrderPage />} />
             </Routes>
           </main>
           <Footer />
