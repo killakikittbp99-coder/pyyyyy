@@ -1,64 +1,68 @@
 # Arkan2 PvP - Product Requirements Document
 
 ## Original Problem Statement
-Készíts egy modern, letisztult, de sötét hangulatú (dark fantasy stílusú) weboldalt a 'SajátMetin2' nevű PvP MMORPG szerveremhez. (Tényleges szerver név: **Arkan2 PvP**)
+Dark fantasy Metin2 PvP server website for **Arkan2 PvP**.
+Hero section, server features, top 5 ranking, news, downloads.
+Neon blue + black theme, responsive.
 
-A főoldalon legyen egy epikus hős szekció (Hero section) egy nagy 'Letöltés' és egy 'Regisztráció' gombbal. Kellene egy 'Szerver jellemzői' rész modern kártyákkal (pl. Max szint: 105, 100% PvP, egyedi kosztümök, aktív rendezvények). Kérnék egy 'Karakter ranglista' (Top 5 játékos) komponenst és egy 'Hírek/Események' szekciót is. A dizájn legyen reszponzív (mobilbarát), neon kék és fekete színekkel.
-
-## User Choices
-- Full functionality (working JWT auth + backend)
-- 3 download options with real URLs (Mega, Drive, Patcher)
+## User Choices (Iteration 1)
+- Full functionality with JWT auth
+- 3 download options with real Mega/Drive URLs
 - Server name: Arkan2 PvP
 
+## User Choices (Iteration 2)
+- Same registration form fields as PHP server (login, real_name, email, social_id, password, confirmPassword)
+- Mock data for stats/characters (no live MySQL link from preview env)
+- SMS packages list page (5 csomag: 50/120/280/600/1000 coin)
+- User profile panel with characters list + change password
+- MySQL OLD-style password hashing for direct compatibility with Metin2 game DB
+
 ## Architecture
-- **Backend**: FastAPI + MongoDB (motor async) + JWT auth (bcrypt password hashing, PyJWT tokens)
-- **Frontend**: React + React Router + Tailwind + shadcn/ui + sonner toasts
-- **Auth**: JWT Bearer tokens in localStorage (key: `arkan2_token`), 24h expiry
-- **Styling**: Cinzel Decorative + Outfit + JetBrains Mono fonts, neon blue (#00D2FF) + deep black (#050508), grain texture + scanlines + angular clip-path cards
+- **Backend**: FastAPI + MongoDB (motor async). MySQL OLD `*SHA1(SHA1(pwd))` uppercase hex password hashing (matches Metin2 `account.password` column format)
+- **Frontend**: React + Tailwind + shadcn/ui + sonner, fonts: Cinzel Decorative + Outfit + JetBrains Mono
+- **Auth**: JWT Bearer tokens in localStorage (key `arkan2_token`), 24h expiry
+- **Styling**: neon #00D2FF + deep black #050508, grain texture, scanlines, angular clip-path cards
 
-## Implemented (Feb 2026)
-### Backend (/app/backend/server.py)
-- Auth: POST /api/auth/register, /api/auth/login, GET /api/auth/me, POST /api/auth/logout
-- Public: GET /api/server-stats, /api/rankings, /api/news, /api/news/{id}, /api/downloads
-- Auto-seed on startup: admin user, top 5 rankings, 3 news items, 3 download links
-- MongoDB indexes: users.email (unique), users.id (unique)
+## Implemented Features
 
-### Frontend (/app/frontend/src)
-- Pages: HomePage, DownloadPage, RegisterPage, LoginPage, NewsPage, RankingPage
-- Components: Navbar (with mobile hamburger), Footer, HeroSection, StatsBar, FeaturesSection, RankingSection, NewsSection
-- AuthContext with login/register/logout
-- Axios interceptor for Bearer token attachment
-- All interactive elements have `data-testid`
+### Iteration 1 (Feb 2026)
+- Auth (register/login/me/logout) with bcrypt
+- Public endpoints: server-stats, rankings, news, downloads
+- Pages: Home, Letöltés, Regisztráció, Belépés, Hírek, Ranglista
+- Components: Navbar, Footer, Hero, Stats, Features, Ranking, News
 
-### Testing
-- All 10 backend pytest tests pass (100%)
-- Frontend e2e tests pass (100%): hero, stats, features, rankings, news, navigation, downloads, register/login/logout, mobile menu
+### Iteration 2 (Feb 2026)
+- **Schema migration**: `{email, username}` → `{login, real_name, email, social_id, coins, status}`
+- **MySQL-compatible password hashing**: `*SHA1(SHA1(password))` uppercase hex
+- **Login accepts** either login or email as identifier
+- **New endpoints**: POST /api/auth/change-password, GET /api/me/characters, GET /api/sms-packages
+- **New pages**:
+  - `/profil` - account info, coins balance, characters list, change password form
+  - `/sms` - 5 SMS packages with copy-to-clipboard SMS text + 3-step "how it works"
+- Registration form now has 6 fields matching the PHP register_process.php
+- Personalized SMS text (`ARKAN2 X {login}`) for logged-in users
 
-## User Personas
-- **Player (anonymous)**: browses server info, rankings, news, downloads the client
-- **Registered player**: creates account, can browse personalized content
-- **Admin**: seeded automatically (admin@arkan2.hu / Admin123!)
+## Test Results
+- **Iteration 1**: 10/10 backend + 100% frontend
+- **Iteration 2**: 17/17 backend + 100% frontend
 
 ## P0 Features (DONE)
-- [x] Hero section with Download + Register CTAs
-- [x] Server features cards (4 items)
-- [x] Top 5 ranking component
-- [x] News/events section
-- [x] Responsive mobile design
-- [x] JWT auth (register/login/me/logout)
-- [x] Download page with 3 cards (real URLs)
+- [x] Hero, Features, Ranking, News, Downloads, Auth, Profile, SMS Packages
 
 ## P1 Backlog (Future)
-- [ ] Real server stats (online players from game DB)
-- [ ] Admin panel for CRUD on news/rankings
-- [ ] Password reset flow
-- [ ] Rate limiting / brute-force protection on /api/auth/login
-- [ ] News detail page (currently only excerpt + body inline)
-- [ ] Migrate to FastAPI lifespan context manager (deprecation warning)
+- [ ] Live MySQL integration (when whitelisted): real online_now via `last_play >= NOW() - INTERVAL 10 MIN`, real characters from `player.player`, real rankings via `ORDER BY allplayer_killed DESC`
+- [ ] News detail page (currently inline body on /hirek)
+- [ ] Admin panel (CRUD news, rankings)
+- [ ] Password reset flow (Resend email)
+- [ ] Rate limiting / brute-force on /api/auth/login (5 attempts = 15 min lockout)
+- [ ] reCAPTCHA on register (PHP uses Google reCAPTCHA v2)
 
 ## P2 Backlog
-- [ ] Email verification on registration
-- [ ] User profile page (linked game character, settings)
-- [ ] Donation / shop integration
-- [ ] Discord bot integration for live ranking updates
-- [ ] Multi-language support (HU/EN)
+- [ ] Donation / VIP module (Stripe integration alongside SMS)
+- [ ] Discord bot for live ranking updates
+- [ ] Multi-language (HU/EN)
+- [ ] Migrate FastAPI on_event → lifespan context manager
+- [ ] Refresh token + token revocation
+
+## Test Credentials
+See `/app/memory/test_credentials.md`
