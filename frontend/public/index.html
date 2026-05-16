@@ -21,8 +21,14 @@
         work correctly both with client-side routing and a non-root public URL.
         Learn how to configure a non-root public URL by running `npm run build`.
         -->
-        <title>Emergent | Fullstack App</title>
+        <title>Arkan2 PvP | Magyar Metin2 PvP Szerver</title>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
+        <script>
+            window.__recaptchaReady = new Promise(function (resolve) {
+                window.__recaptchaOnLoad = function () { resolve(); };
+            });
+        </script>
+        <script src="https://www.google.com/recaptcha/api.js?onload=__recaptchaOnLoad&render=explicit" async defer></script>
         <script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
     </head>
     <body>

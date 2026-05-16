@@ -8,14 +8,21 @@ import api, { formatApiError } from "../lib/api";
 const SITE_KEY = process.env.REACT_APP_RECAPTCHA_SITE_KEY;
 
 function loadRecaptchaScript() {
-  if (window.grecaptcha) return Promise.resolve();
+  if (window.grecaptcha && window.grecaptcha.render) return Promise.resolve();
+  if (window.__recaptchaReady) return window.__recaptchaReady;
   if (window.__recaptchaLoading) return window.__recaptchaLoading;
   window.__recaptchaLoading = new Promise((resolve) => {
     const s = document.createElement("script");
     s.src = "https://www.google.com/recaptcha/api.js?render=explicit";
     s.async = true;
     s.defer = true;
-    s.onload = resolve;
+    s.onload = () => {
+      const check = () => {
+        if (window.grecaptcha && window.grecaptcha.render) resolve();
+        else setTimeout(check, 100);
+      };
+      check();
+    };
     document.head.appendChild(s);
   });
   return window.__recaptchaLoading;
