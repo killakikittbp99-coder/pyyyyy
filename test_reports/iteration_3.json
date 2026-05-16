@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 3 (LIVE MySQL + reCAPTCHA) end-to-end testing PASSED. Backend: 19/19 pytest cases green against live Metin2 MySQL DB (95.138.193.138). /api/ confirms mysql:true. /api/server-stats returns live counts (registered_accounts>=500, total_characters>=800, online_now and last_24h as ints). /api/rankings?limit=5 returns 5 real players (brendonXT, ZingPirince, #Awes#, NeNezRam, sztojka) ordered DESC by allplayer_killed with proper Hungarian job mapping (Harcos/Nindzsa/Sura/Sámán) and guild join (kurvaanyad, Ciganyok, NeSzojHozam, ENYINGROL or null). /api/config returns the documented reCAPTCHA site key. Register: success path with TEST-RECAPTCHA-BYPASS-d83f9a1b creates real account.account row, returns int id + UserOut; missing recaptchaToken => 400 'Sikertelen reCAPTCHA ellenőrzés...'; password mismatch => 400 'A két jelszó nem egyezik'; duplicate login => 400 'Ez a felhasználónév már foglalt'; social_id != 7 digits => 422. Login: wrong password => 401 'Hibás felhasználónév vagy jelszó'; correct creds return access_token+UserOut. /auth/me returns int MySQL id. /auth/change-password rejects wrong old (400 'A jelenlegi jelszó hibás'), accepts correct, old password rejected afterwards, new password works. /me/characters returns [] for fresh account. /api/news, /api/downloads, /api/sms-packages (5 packages 50/120/280/600/1000 with popular flag on 280) all OK. Frontend: /regisztracio shows all 6 fields + submit data-testids; /belepes shows identifier+password+submit; /profil after login shows profile-page, coins-balance, characters-card, change-password-form; /sms shows 5 packages personalized with logged-in user.login; navbar shows user info + logout when logged in; mobile hamburger menu opens with all nav links + login/regisztracio (or profile+logout); /ranglista renders div-grid with real MySQL players, Hungarian class labels, descending PK order, guild names; homepage StatsBar shows live numbers (569 accounts, 839 chars visible in DOM).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Register page (headless)", "issues": ["reCAPTCHA Google iframe did not render in headless Playwright run — expected per agent context note; widget loads in real browsers and API-level submission with bypass token works."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py: deprecated @app.on_event('startup'/'shutdown') — migrate to FastAPI lifespan context manager.",
+    "server.py: CORS allow_credentials=True with allow_origins='*' default is invalid per spec (browsers reject credentialed wildcard). Frontend uses Bearer tokens only so currently no impact, but tighten in production by setting explicit CORS_ORIGINS in .env.",
+    "server.py: RECAPTCHA_BYPASS_TOKEN is configured in production .env — must be removed before going live to prevent automated mass-registration bypass.",
+    "server.py: no rate-limiting / brute-force lockout on /api/auth/login — live production DB is now exposed to credential-stuffing. Recommend per-IP lockout after 5 fails.",
+    "server.py: MySQL OLD-style *SHA1(SHA1(pwd)) hash is intentionally weak (Metin2 compatibility) — flag clearly in security docs.",
+    "server.py: passwords and bypass token logged at INFO level path isn't a risk, but ensure exception traces never include password/recaptcha bodies.",
+    "server.py: /api/rankings uses LEFT JOIN guild_member without DISTINCT — if a player belongs to multiple guild_member rows (shouldn't happen but possible due to historical data) duplicates could appear. Acceptable but worth a UNIQUE constraint check.",
+    "server.py: /auth/logout is stateless no-op; tokens remain valid until 24h JWT expiry.",
+    "Pydantic 422 messages (social_id, login) are English (FastAPI default) — not localized to Hungarian like other error strings.",
+    "/api/me/characters does not paginate — fine while characters/account are small, but a future heavy-user could return a large list; consider LIMIT or pagination."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (19/19)", "frontend": "100%"},
+  "test_credentials": "Production MySQL auto-connected; tests register fresh e2e{uuid} accounts using RECAPTCHA_BYPASS_TOKEN='TEST-RECAPTCHA-BYPASS-d83f9a1b'. /app/memory/test_credentials.md is accurate.",
+  "seed_data_creation": "MongoDB auto-seeds 3 news + 3 downloads + 5 SMS packages. Tests inserted ~7 real accounts into account.account at 95.138.193.138 (login prefix e2e* + e2eui*) — kept volume low per guidance, no delete endpoint exists.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 3 uses LIVE MySQL at 95.138.193.138 for ALL auth + characters + server-stats + rankings. MongoDB only stores news/downloads/sms_packages. Register payload requires recaptchaToken (bypass='TEST-RECAPTCHA-BYPASS-d83f9a1b'). Login accepts username or email. Password hash is *SHA1(SHA1(pwd)) uppercase hex (Metin2 OLD PASSWORD). JWT 24h, localStorage key 'arkan2_token'. Frontend testids unchanged from iteration 2 (register-*, login-*, profile-*, coins-balance, characters-card, change-password-form, sms-package-{p1..p5}, logout-button, mobile-menu-toggle). /api/rankings uses div-based grid layout (not <table>), so use [data-testid] selectors not 'tbody tr'. reCAPTCHA widget renders only in real browsers (not headless) — verify via API-level bypass.",
+  "rca of the issue": "N/A — all iteration 3 features verified working against live MySQL production DB."
+}

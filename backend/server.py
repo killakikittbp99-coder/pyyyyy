@@ -13,43 +13,68 @@ import hashlib
 import jwt
 import uuid
 import re
+import asyncio
+import aiomysql
+import httpx
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
-from typing import List, Optional
+from typing import List, Optional, Any
 from datetime import datetime, timezone, timedelta
 
 
-# MongoDB connection
+# --- MongoDB (for site-only data: news, sms_packages, downloads) ---
 mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+mongo_client = AsyncIOMotorClient(mongo_url)
+db = mongo_client[os.environ['DB_NAME']]
+
+# --- MySQL pool (Metin2 game DB) ---
+mysql_pool: Optional[aiomysql.Pool] = None
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRY_HOURS = 24
+JOB_NAMES = {0: "Harcos", 1: "Nindzsa", 2: "Sura", 3: "Sámán",
+             4: "Harcos", 5: "Nindzsa", 6: "Sura", 7: "Sámán"}
 
 app = FastAPI(title="Arkan2 PvP API")
 api_router = APIRouter(prefix="/api")
 
+logger = logging.getLogger("arkan2")
+
 
 # ============ Helpers ============
 def mysql_password_hash(password: str) -> str:
-    """MySQL OLD-style PASSWORD() hash: *SHA1(SHA1(password)) uppercase hex."""
+    """MySQL OLD-style PASSWORD() hash: *SHA1(SHA1(password)) uppercase hex (Metin2 compatible)."""
     first = hashlib.sha1(password.encode("utf-8")).digest()
     second = hashlib.sha1(first).hexdigest().upper()
     return "*" + second
 
 
-def verify_password(plain: str, hashed: str) -> bool:
-    return mysql_password_hash(plain) == hashed
-
-
-def create_access_token(user_id: str, login: str) -> str:
+def create_access_token(user_id: int, login: str) -> str:
     payload = {
-        "sub": user_id,
+        "sub": str(user_id),
         "login": login,
         "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRY_HOURS),
         "type": "access",
     }
     return jwt.encode(payload, os.environ["JWT_SECRET"], algorithm=JWT_ALGORITHM)
+
+
+async def get_mysql():
+    global mysql_pool
+    if mysql_pool is None:
+        raise HTTPException(status_code=503, detail="Adatbázis kapcsolat nem elérhető")
+    return mysql_pool
+
+
+async def fetch_account_by_id(account_id: int) -> Optional[dict]:
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            await cur.execute(
+                "SELECT id, login, real_name, email, social_id, status, coins, jcoins, "
+                "web_admin, create_time FROM account.account WHERE id = %s",
+                (account_id,),
+            )
+            return await cur.fetchone()
 
 
 async def get_current_user(request: Request) -> dict:
@@ -63,7 +88,7 @@ async def get_current_user(request: Request) -> dict:
         payload = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=[JWT_ALGORITHM])
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Érvénytelen token")
-        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password": 0})
+        user = await fetch_account_by_id(int(payload["sub"]))
         if not user:
             raise HTTPException(status_code=401, detail="Felhasználó nem található")
         return user
@@ -73,14 +98,50 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Érvénytelen token")
 
 
+def serialize_account(row: dict) -> dict:
+    return {
+        "id": int(row["id"]),
+        "login": row["login"],
+        "real_name": row.get("real_name") or "",
+        "email": row.get("email") or "",
+        "social_id": row.get("social_id") or "",
+        "coins": int(row.get("coins") or 0),
+        "jcoins": int(row.get("jcoins") or 0),
+        "status": row.get("status") or "OK",
+        "role": "admin" if int(row.get("web_admin") or 0) > 0 else "user",
+        "created_at": row["create_time"].isoformat() if row.get("create_time") else "",
+    }
+
+
+async def verify_recaptcha(token: str, remote_ip: Optional[str] = None) -> bool:
+    secret = os.environ.get("RECAPTCHA_SECRET")
+    bypass = os.environ.get("RECAPTCHA_BYPASS_TOKEN")
+    if bypass and token and token == bypass:
+        return True
+    if not secret or not token:
+        return False
+    data = {"secret": secret, "response": token}
+    if remote_ip:
+        data["remoteip"] = remote_ip
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post("https://www.google.com/recaptcha/api/siteverify", data=data)
+            j = resp.json()
+            return bool(j.get("success"))
+    except Exception as e:
+        logger.warning(f"reCAPTCHA verify failed: {e}")
+        return False
+
+
 # ============ Models ============
 class RegisterIn(BaseModel):
     login: str = Field(min_length=4, max_length=16)
-    real_name: str = Field(min_length=2, max_length=64)
-    email: EmailStr
+    real_name: str = Field(min_length=2, max_length=16)
+    email: EmailStr = Field(max_length=100)
     social_id: str = Field(min_length=7, max_length=7)
     password: str = Field(min_length=6, max_length=128)
     confirm_password: str = Field(alias="confirmPassword", min_length=6, max_length=128)
+    recaptcha_token: Optional[str] = Field(default=None, alias="recaptchaToken")
 
     @field_validator("social_id")
     @classmethod
@@ -104,12 +165,13 @@ class LoginIn(BaseModel):
 
 class UserOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    id: str
+    id: int
     login: str
     real_name: str
-    email: EmailStr
+    email: str
     social_id: str
     coins: int = 0
+    jcoins: int = 0
     role: str = "user"
     status: str = "OK"
     created_at: str
@@ -140,6 +202,7 @@ class PlayerRanking(BaseModel):
     level: int
     pk_score: int
     guild: Optional[str] = None
+    playtime_hours: int = 0
 
 
 class NewsItem(BaseModel):
@@ -178,45 +241,12 @@ class SmsPackage(BaseModel):
     popular: bool = False
 
 
-# ============ Seed data ============
-async def seed_data():
-    # Admin user
-    admin_login = "admin"
-    admin_password = os.environ.get("ADMIN_PASSWORD", "Admin123!")
-    existing = await db.users.find_one({"login": admin_login})
-    if existing is None:
-        await db.users.insert_one({
-            "id": str(uuid.uuid4()),
-            "login": admin_login,
-            "real_name": "Adminisztrátor",
-            "email": os.environ.get("ADMIN_EMAIL", "admin@arkan2.hu"),
-            "social_id": "0000000",
-            "password": mysql_password_hash(admin_password),
-            "coins": 999999,
-            "role": "admin",
-            "status": "OK",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        })
-    else:
-        # Refresh hash if env changed
-        if not verify_password(admin_password, existing["password"]):
-            await db.users.update_one(
-                {"login": admin_login},
-                {"$set": {"password": mysql_password_hash(admin_password)}},
-            )
+class PublicConfig(BaseModel):
+    recaptcha_site_key: str
 
-    # Rankings (top 5)
-    if await db.rankings.count_documents({}) == 0:
-        rankings = [
-            {"rank": 1, "name": "DragonSlayer", "char_class": "Harcos", "level": 105, "pk_score": 12847, "guild": "Sárkány Klán"},
-            {"rank": 2, "name": "ShadowNinja", "char_class": "Nindzsa", "level": 105, "pk_score": 11203, "guild": "Árnyék Rend"},
-            {"rank": 3, "name": "MysticSura", "char_class": "Sura", "level": 104, "pk_score": 9876, "guild": "Sárkány Klán"},
-            {"rank": 4, "name": "DivineShaman", "char_class": "Sámán", "level": 104, "pk_score": 9120, "guild": "Égi Liga"},
-            {"rank": 5, "name": "WarLord", "char_class": "Harcos", "level": 103, "pk_score": 8432, "guild": "Árnyék Rend"},
-        ]
-        await db.rankings.insert_many(rankings)
 
-    # News
+# ============ MongoDB Seed (only site-only data) ============
+async def seed_mongo():
     if await db.news.count_documents({}) == 0:
         news_items = [
             {
@@ -249,40 +279,14 @@ async def seed_data():
         ]
         await db.news.insert_many(news_items)
 
-    # Downloads
     if await db.downloads.count_documents({}) == 0:
         downloads = [
-            {
-                "id": "mega",
-                "title": "Kliens (Mega)",
-                "description": "Töltsd le a játék kliensét a Mega tárhelyről. Gyors letöltés, megbízható szerver.",
-                "size": "2.65 GB",
-                "url": "https://mega.nz/file/qNlSjTIK#-nva2-xKpw0T8iv7ByjhR1ZU8QKD1RPq7Dx9AeiwblM",
-                "provider": "Mega",
-                "version": "05.08",
-            },
-            {
-                "id": "drive",
-                "title": "Kliens (Google Drive)",
-                "description": "Töltsd le a játék kliensét a Google Drive tárhelyről.",
-                "size": "2.65 GB",
-                "url": "https://drive.google.com/file/d/10R511xyPgPIQZo2omkDS0UMQId4t6Pah/view?usp=sharing",
-                "provider": "Google Drive",
-                "version": "05.08",
-            },
-            {
-                "id": "patcher",
-                "title": "Patcher",
-                "description": "Töltsd le a Patcher programot, hogy mindig naprakész legyen a kliensed.",
-                "size": "12 MB",
-                "url": "https://mega.nz/file/TNMz0CDC#GiCH6VXYOm-aOggBmSzeArpdDsDhWiJA3yFtOmAAMpw",
-                "provider": "Mega",
-                "version": "05.08",
-            },
+            {"id": "mega", "title": "Kliens (Mega)", "description": "Töltsd le a játék kliensét a Mega tárhelyről. Gyors letöltés, megbízható szerver.", "size": "2.65 GB", "url": "https://mega.nz/file/qNlSjTIK#-nva2-xKpw0T8iv7ByjhR1ZU8QKD1RPq7Dx9AeiwblM", "provider": "Mega", "version": "05.08"},
+            {"id": "drive", "title": "Kliens (Google Drive)", "description": "Töltsd le a játék kliensét a Google Drive tárhelyről.", "size": "2.65 GB", "url": "https://drive.google.com/file/d/10R511xyPgPIQZo2omkDS0UMQId4t6Pah/view?usp=sharing", "provider": "Google Drive", "version": "05.08"},
+            {"id": "patcher", "title": "Patcher", "description": "Töltsd le a Patcher programot, hogy mindig naprakész legyen a kliensed.", "size": "12 MB", "url": "https://mega.nz/file/TNMz0CDC#GiCH6VXYOm-aOggBmSzeArpdDsDhWiJA3yFtOmAAMpw", "provider": "Mega", "version": "05.08"},
         ]
         await db.downloads.insert_many(downloads)
 
-    # SMS packages
     if await db.sms_packages.count_documents({}) == 0:
         packages = [
             {"id": "p1", "coins": 50, "price_huf": 250, "sms_keyword": "ARKAN2 50", "sms_number": "1234", "popular": False},
@@ -296,80 +300,113 @@ async def seed_data():
 
 @app.on_event("startup")
 async def startup():
-    await db.users.create_index("login", unique=True)
-    await db.users.create_index("email", unique=True)
-    await db.users.create_index("id", unique=True)
-    await seed_data()
+    global mysql_pool
+    try:
+        mysql_pool = await aiomysql.create_pool(
+            host=os.environ["MYSQL_HOST"],
+            port=int(os.environ.get("MYSQL_PORT", 3306)),
+            user=os.environ["MYSQL_USER"],
+            password=os.environ["MYSQL_PASSWORD"],
+            db=os.environ.get("MYSQL_DB_ACCOUNT", "account"),
+            minsize=1,
+            maxsize=8,
+            autocommit=True,
+            connect_timeout=10,
+            charset="utf8",
+        )
+        logger.info("MySQL pool initialised")
+    except Exception as e:
+        logger.error(f"MySQL pool init failed: {e}")
+        mysql_pool = None
+    await seed_mongo()
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    client.close()
+    global mysql_pool
+    if mysql_pool is not None:
+        mysql_pool.close()
+        await mysql_pool.wait_closed()
+    mongo_client.close()
 
 
 # ============ Auth Routes ============
 @api_router.post("/auth/register", response_model=AuthResponse)
-async def register(payload: RegisterIn):
+async def register(payload: RegisterIn, request: Request):
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="A két jelszó nem egyezik")
+
+    # reCAPTCHA verify
+    client_ip = request.client.host if request.client else None
+    if not await verify_recaptcha(payload.recaptcha_token or "", client_ip):
+        raise HTTPException(status_code=400, detail="Sikertelen reCAPTCHA ellenőrzés, próbáld újra")
 
     login = payload.login.lower()
     email = payload.email.lower()
 
-    if await db.users.find_one({"login": login}):
-        raise HTTPException(status_code=400, detail="Ez a felhasználónév már foglalt")
-    if await db.users.find_one({"email": email}):
-        raise HTTPException(status_code=400, detail="Ez az email cím már regisztrálva van")
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            await cur.execute("SELECT id FROM account.account WHERE login = %s", (login,))
+            if await cur.fetchone():
+                raise HTTPException(status_code=400, detail="Ez a felhasználónév már foglalt")
+            await cur.execute("SELECT id FROM account.account WHERE email = %s", (email,))
+            if await cur.fetchone():
+                raise HTTPException(status_code=400, detail="Ez az email cím már regisztrálva van")
 
-    user_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    user_doc = {
-        "id": user_id,
-        "login": login,
-        "real_name": payload.real_name.strip(),
-        "email": email,
-        "social_id": payload.social_id,
-        "password": mysql_password_hash(payload.password),
-        "coins": 0,
-        "role": "user",
-        "status": "OK",
-        "created_at": now,
-    }
-    await db.users.insert_one(user_doc)
-    token = create_access_token(user_id, login)
-    return AuthResponse(
-        access_token=token,
-        user=UserOut(
-            id=user_id, login=login, real_name=user_doc["real_name"], email=email,
-            social_id=payload.social_id, coins=0, role="user", status="OK", created_at=now,
-        ),
-    )
+            hashed = mysql_password_hash(payload.password)
+            await cur.execute(
+                "INSERT INTO account.account (login, password, real_name, email, social_id, create_time, status) "
+                "VALUES (%s, %s, %s, %s, %s, NOW(), 'OK')",
+                (login, hashed, payload.real_name.strip(), email, payload.social_id),
+            )
+            new_id = cur.lastrowid
+
+            row = await fetch_account_by_id(new_id)
+
+    user = serialize_account(row)
+    token = create_access_token(user["id"], user["login"])
+    return AuthResponse(access_token=token, user=UserOut(**user))
 
 
 @api_router.post("/auth/login", response_model=AuthResponse)
 async def login(payload: LoginIn):
     ident = payload.login.lower().strip()
-    user = await db.users.find_one({"$or": [{"login": ident}, {"email": ident}]})
-    if not user or not verify_password(payload.password, user["password"]):
+    hashed = mysql_password_hash(payload.password)
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            await cur.execute(
+                "SELECT id FROM account.account WHERE (login = %s OR email = %s) AND password = %s LIMIT 1",
+                (ident, ident, hashed),
+            )
+            row = await cur.fetchone()
+
+    if not row:
+        # Distinguish blocked vs wrong pwd
+        async with pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT status FROM account.account WHERE login = %s OR email = %s LIMIT 1",
+                    (ident, ident),
+                )
+                existing = await cur.fetchone()
+                if existing and existing.get("status") == "BLOCK":
+                    raise HTTPException(status_code=403, detail="A fiók le van tiltva")
         raise HTTPException(status_code=401, detail="Hibás felhasználónév vagy jelszó")
-    if user.get("status") == "BLOCK":
+
+    acc = await fetch_account_by_id(int(row["id"]))
+    if acc and acc.get("status") == "BLOCK":
         raise HTTPException(status_code=403, detail="A fiók le van tiltva")
 
+    user = serialize_account(acc)
     token = create_access_token(user["id"], user["login"])
-    return AuthResponse(
-        access_token=token,
-        user=UserOut(
-            id=user["id"], login=user["login"], real_name=user["real_name"],
-            email=user["email"], social_id=user["social_id"], coins=user.get("coins", 0),
-            role=user.get("role", "user"), status=user.get("status", "OK"),
-            created_at=user["created_at"],
-        ),
-    )
+    return AuthResponse(access_token=token, user=UserOut(**user))
 
 
 @api_router.get("/auth/me", response_model=UserOut)
 async def me(current_user: dict = Depends(get_current_user)):
-    return UserOut(**current_user)
+    return UserOut(**serialize_account(current_user))
 
 
 @api_router.post("/auth/logout")
@@ -379,55 +416,108 @@ async def logout(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/auth/change-password")
 async def change_password(payload: ChangePasswordIn, current_user: dict = Depends(get_current_user)):
-    user = await db.users.find_one({"id": current_user["id"]})
-    if not user or not verify_password(payload.old_password, user["password"]):
-        raise HTTPException(status_code=400, detail="A jelenlegi jelszó hibás")
-    await db.users.update_one(
-        {"id": current_user["id"]},
-        {"$set": {"password": mysql_password_hash(payload.new_password)}},
-    )
+    old_hash = mysql_password_hash(payload.old_password)
+    new_hash = mysql_password_hash(payload.new_password)
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT id FROM account.account WHERE id = %s AND password = %s",
+                (int(current_user["id"]), old_hash),
+            )
+            if not await cur.fetchone():
+                raise HTTPException(status_code=400, detail="A jelenlegi jelszó hibás")
+            await cur.execute(
+                "UPDATE account.account SET password = %s WHERE id = %s",
+                (new_hash, int(current_user["id"])),
+            )
     return {"message": "Jelszó sikeresen módosítva"}
 
 
 # ============ User Panel ============
 @api_router.get("/me/characters", response_model=List[CharacterOut])
 async def my_characters(current_user: dict = Depends(get_current_user)):
-    """Demo character list - in production this queries MySQL player.player WHERE account_id."""
-    classes = ["Harcos", "Nindzsa", "Sura", "Sámán"]
-    seed = sum(ord(c) for c in current_user["login"])
-    chars = []
-    count = (seed % 3) + 1
-    for i in range(count):
-        chars.append(CharacterOut(
-            name=f"{current_user['login'].capitalize()}{['', '_2', '_3'][i]}",
-            char_class=classes[(seed + i) % 4],
-            level=30 + ((seed + i * 7) % 75),
-            playtime_hours=(seed + i * 13) % 500,
-            last_play=(datetime.now(timezone.utc) - timedelta(hours=(seed + i) % 72)).isoformat(),
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            await cur.execute(
+                "SELECT name, job, level, playtime, last_play "
+                "FROM player.player WHERE account_id = %s ORDER BY level DESC, playtime DESC",
+                (int(current_user["id"]),),
+            )
+            rows = await cur.fetchall()
+
+    out = []
+    for r in rows:
+        out.append(CharacterOut(
+            name=r["name"],
+            char_class=JOB_NAMES.get(int(r.get("job") or 0), "Ismeretlen"),
+            level=int(r.get("level") or 0),
+            playtime_hours=int((r.get("playtime") or 0) // 60),
+            last_play=r["last_play"].isoformat() if r.get("last_play") else None,
         ))
-    return chars
+    return out
 
 
 # ============ Public Data Routes ============
+@api_router.get("/config", response_model=PublicConfig)
+async def public_config():
+    return PublicConfig(recaptcha_site_key=os.environ.get("RECAPTCHA_SITE_KEY", ""))
+
+
 @api_router.get("/server-stats", response_model=ServerStats)
 async def server_stats():
-    registered = await db.users.count_documents({})
-    total_chars = max(registered * 2, 1547)
-    # Demo realistic numbers (later: live from MySQL: last_play >= NOW() - INTERVAL 10 MINUTE)
-    online_now = 87
-    last_24h = 412
+    pool = await get_mysql()
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT COUNT(*) FROM account.account")
+            registered = (await cur.fetchone())[0]
+            await cur.execute("SELECT COUNT(*) FROM player.player")
+            total_chars = (await cur.fetchone())[0]
+            await cur.execute("SELECT COUNT(*) FROM player.player WHERE last_play >= NOW() - INTERVAL 10 MINUTE")
+            online_now = (await cur.fetchone())[0]
+            await cur.execute("SELECT COUNT(*) FROM player.player WHERE last_play >= NOW() - INTERVAL 1 DAY")
+            last_24h = (await cur.fetchone())[0]
+
     return ServerStats(
-        registered_accounts=max(registered, 1547),
-        total_characters=total_chars,
-        online_now=online_now,
-        last_24h=last_24h,
+        registered_accounts=int(registered),
+        total_characters=int(total_chars),
+        online_now=int(online_now),
+        last_24h=int(last_24h),
     )
 
 
 @api_router.get("/rankings", response_model=List[PlayerRanking])
-async def rankings():
-    docs = await db.rankings.find({}, {"_id": 0}).sort("rank", 1).to_list(10)
-    return [PlayerRanking(**d) for d in docs]
+async def rankings(limit: int = 100):
+    limit = max(1, min(int(limit), 100))
+    pool = await get_mysql()
+    sql = (
+        "SELECT p.name, p.job, p.level, p.allplayer_killed AS pk, p.playtime, g.name AS guild_name "
+        "FROM player.player p "
+        "LEFT JOIN player.guild_member gm ON gm.pid = p.id "
+        "LEFT JOIN player.guild g ON g.id = gm.guild_id "
+        "LEFT JOIN account.account a ON a.id = p.account_id "
+        "WHERE p.name NOT LIKE '[%%]%%' "
+        "AND (a.status IS NULL OR a.status <> 'BLOCK') "
+        "ORDER BY p.allplayer_killed DESC LIMIT %s"
+    )
+    async with pool.acquire() as conn:
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            await cur.execute(sql, (limit,))
+            rows = await cur.fetchall()
+
+    out = []
+    for i, r in enumerate(rows, start=1):
+        out.append(PlayerRanking(
+            rank=i,
+            name=r["name"],
+            char_class=JOB_NAMES.get(int(r.get("job") or 0), "Ismeretlen"),
+            level=int(r.get("level") or 0),
+            pk_score=int(r.get("pk") or 0),
+            guild=r.get("guild_name"),
+            playtime_hours=int((r.get("playtime") or 0) // 60),
+        ))
+    return out
 
 
 @api_router.get("/news", response_model=List[NewsItem])
@@ -458,7 +548,7 @@ async def sms_packages():
 
 @api_router.get("/")
 async def root():
-    return {"message": "Arkan2 PvP API", "status": "ok"}
+    return {"message": "Arkan2 PvP API", "status": "ok", "mysql": mysql_pool is not None}
 
 
 app.include_router(api_router)
@@ -472,4 +562,3 @@ app.add_middleware(
 )
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
