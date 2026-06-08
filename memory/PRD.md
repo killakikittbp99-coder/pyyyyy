@@ -76,3 +76,11 @@ Domain target: `arkan2.hu`. See support_agent response for detailed migration op
 ## Test Credentials
 See `/app/memory/test_credentials.md`.
 Bypass (REMOVE FOR PROD): `TEST-RECAPTCHA-BYPASS-d83f9a1b`
+
+## 2026-06-08 — Pure PHP Export Delivered
+- User requested flat HTML/CSS/PHP rewrite for Nethely shared hosting.
+- Full equivalent of the React+FastAPI site generated under `/app/php_export/` (22 files, ~94KB raw).
+- Pages: index, hirek, ranglista, letoltes, rendeles (PayPal iframe MD/JD), register (+process), belepes (+process), kilepes, profil (+process). Shared inc/{header,footer,functions}.php, css/style.css, js/main.js, config.inc.php.
+- Live MySQL credentials (95.138.193.138) + reCAPTCHA keys kept inside config.inc.php per user choice.
+- All PHP files pass `php -l` syntax check.
+- Packaged as `/app/arkan2_php_website.zip` (32 KB) and exposed at `https://metin2-arena-3.preview.emergentagent.com/arkan2_php_website.zip` for direct download.
